@@ -7,43 +7,52 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-/** Server function: validates and stores a contact form submission */
-const submitContact = createServerFn().handler(
+/** Core handler logic: validates and stores a contact form submission */
+export async function handleSubmitContact(data: {
+  name: string;
+  email: string;
+  message: string;
+}) {
+  const { name, email, message } = data;
+
+  // Validate
+  if (!name?.trim()) return { success: false, error: "Name is required." };
+  if (!email?.trim() || !email.includes("@"))
+    return { success: false, error: "A valid email is required." };
+  if (!message?.trim() || message.trim().length < 10)
+    return {
+      success: false,
+      error: "Message must be at least 10 characters.",
+    };
+
+  // Ensure the table exists (idempotent)
+  await sql()`
+    CREATE TABLE IF NOT EXISTS contacts (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
+  // Insert the contact
+  await sql()`
+    INSERT INTO contacts (name, email, message)
+    VALUES (${name.trim()}, ${email.trim()}, ${message.trim()})
+  `;
+
+  return { success: true };
+}
+
+/** Server function: wraps handleSubmitContact for TanStack Start RPC */
+export const submitContact = createServerFn().handler(
   async ({
     data,
   }: {
     data: { name: string; email: string; message: string };
   }) => {
-    const { name, email, message } = data;
-
-    // Validate
-    if (!name?.trim()) return { success: false, error: "Name is required." };
-    if (!email?.trim() || !email.includes("@"))
-      return { success: false, error: "A valid email is required." };
-    if (!message?.trim() || message.trim().length < 10)
-      return {
-        success: false,
-        error: "Message must be at least 10 characters.",
-      };
-
-    // Ensure the table exists (idempotent)
-    await sql()`
-      CREATE TABLE IF NOT EXISTS contacts (
-        id SERIAL PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL,
-        message TEXT NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
-
-    // Insert the contact
-    await sql()`
-      INSERT INTO contacts (name, email, message)
-      VALUES (${name.trim()}, ${email.trim()}, ${message.trim()})
-    `;
-
-    return { success: true };
+    return handleSubmitContact(data);
   },
 );
 
@@ -174,7 +183,7 @@ const steps = [
   },
 ];
 
-function Home() {
+export function Home() {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
